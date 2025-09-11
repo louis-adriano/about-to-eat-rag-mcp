@@ -1,10 +1,7 @@
-'use client';
-
-import { AgentChatInterface } from '../../components/agent-chat-interface';
+import { FixedAgentChatInterface } from '../../components/fixed-agent-chat-interface';
 import { Bot, Sparkles, MessageCircle, Search, Brain, Archive } from 'lucide-react';
 
 export default function AgentPage() {
-
   return (
     <main className="min-h-screen bg-gradient-to-br from-primary/5 via-white to-secondary/5">
       {/* Hero Section - Mobile Optimized */}
@@ -56,7 +53,7 @@ export default function AgentPage() {
       {/* Chat Interface - Mobile Optimized */}
       <section className="py-4 sm:py-6 md:py-8">
         <div className="max-w-6xl mx-auto px-2 sm:px-4">
-          <AgentChatInterface />
+          <FixedAgentChatInterface />
         </div>
       </section>
 
@@ -140,7 +137,7 @@ export default function AgentPage() {
                     <strong className="text-foreground">You:</strong> &quot;What about something similar but from Japan?&quot;
                   </div>
                   <div className="bg-primary/10 p-2 sm:p-3 rounded-lg">
-                    <strong className="text-primary">Curate:</strong> Remembers your spice preference and suggests spicy miso ramen or Japanese curry
+                    <strong className="text-primary">Curate:</strong> Remembers your spice preference and suggests spicy miso ramen
                   </div>
                 </div>
               </div>

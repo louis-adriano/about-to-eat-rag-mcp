@@ -1,10 +1,10 @@
 # .github/workflows/model-health-check.yml
-name: Daily Model Health Check
+name: Monthly Model Health Check
 
 on:
   schedule:
-    # Run every day at 9 AM UTC
-    - cron: '0 9 * * *'
+    # Run on the 1st day of every month at 9 AM UTC
+    - cron: '0 9 1 * *'
   workflow_dispatch: # Allow manual trigger
 
 jobs:
@@ -25,36 +25,41 @@ jobs:
       run: npm ci
       
     - name: Run model health check
+      id: health_check
       env:
         GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      run: node scripts/check-models.js
+      run: |
+        echo "Running model health check..."
+        node scripts/check-models.mjs > health_output.txt 2>&1
+        exit_code=$?
+        echo "exit_code=$exit_code" >> $GITHUB_OUTPUT
+        echo "Health check output:"
+        cat health_output.txt
+        exit $exit_code
+      continue-on-error: true
       
-    - name: Create Issue if models are failing
-      if: failure()
+    - name: Read health check output
+      id: read_output
+      run: |
+        if [ -f health_output.txt ]; then
+          {
+            echo 'health_output<<EOF'
+            cat health_output.txt
+            echo EOF
+          } >> $GITHUB_OUTPUT
+        else
+          echo 'health_output=No output file found' >> $GITHUB_OUTPUT
+        fi
+        
+    - name: Create or Update Issue
       uses: actions/github-script@v7
       with:
         script: |
-          const title = `🚨 Model Health Check Failed - ${new Date().toISOString().split('T')[0]}`;
-          const body = `
-          ## Model Health Check Failed
+          const exitCode = '${{ steps.health_check.outputs.exit_code }}';
+          const healthOutput = `${{ steps.read_output.outputs.health_output }}`;
+          const currentDate = new Date().toISOString().split('T')[0];
           
-          The daily model health check has detected issues with the Groq models.
-          
-          **Possible causes:**
-          - Models have been deprecated/decommissioned
-          - API key issues
-          - Network connectivity problems
-          
-          **Action required:**
-          1. Check the [Groq Console](https://console.groq.com) for any deprecation notices
-          2. Update \`lib/model-config.ts\` with new model names if needed
-          3. Test the application after making changes
-          4. Close this issue once resolved
-          
-          **Timestamp:** ${new Date().toISOString()}
-          `;
-          
-          // Check if an issue already exists
+          // Check for existing open health check issues
           const existingIssues = await github.rest.issues.listForRepo({
             owner: context.repo.owner,
             repo: context.repo.repo,
@@ -62,12 +67,115 @@ jobs:
             labels: ['model-health']
           });
           
-          if (existingIssues.data.length === 0) {
+          if (exitCode === '0') {
+            // Models are healthy
+            console.log('✅ All models are healthy');
+            
+            // Close any existing health check issues
+            for (const issue of existingIssues.data) {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                state: 'closed'
+              });
+              
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body: `✅ **Models are now healthy** - ${currentDate}\n\nMonthly health check passed. All configured Groq models are working correctly.`
+              });
+            }
+            
+            // Create a success comment (optional - you can remove this if you don't want success notifications)
+            /*
             await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: title,
-              body: body,
-              labels: ['model-health', 'bug', 'priority-high']
+              title: `✅ Monthly Model Health Check Passed - ${currentDate}`,
+              body: `## Monthly Health Check: ✅ PASSED
+              
+              All Groq models are working correctly as of ${new Date().toISOString()}.
+              
+              **Health Check Output:**
+              \`\`\`
+              ${healthOutput}
+              \`\`\``,
+              labels: ['model-health', 'success']
             });
+            */
+            
+          } else {
+            // Models have issues
+            console.log('❌ Model health check failed');
+            
+            const title = `🚨 Monthly Model Health Check Failed - ${currentDate}`;
+            const body = `## Model Health Check Failed ❌
+            
+            The monthly model health check detected issues with the Groq models.
+            
+            **Health Check Output:**
+            \`\`\`
+            ${healthOutput}
+            \`\`\`
+            
+            **Possible causes:**
+            - Models have been deprecated/decommissioned by Groq
+            - API key issues or rate limiting
+            - Network connectivity problems
+            - Configuration errors in model names
+            
+            **Action required:**
+            1. 🔍 Check the [Groq Console](https://console.groq.com) for any deprecation notices
+            2. 🔧 Review and update model names in \`lib/model-config.ts\` if needed
+            3. 🧪 Test the application locally: \`npm run test-models\`
+            4. 🚀 Deploy changes and verify the fix
+            5. ✅ Close this issue once resolved
+            
+            **Current Model Configuration:**
+            - Primary conversation model: \`llama-3.3-70b-versatile\`
+            - Quick tasks model: \`llama-3.1-8b-instant\`
+            
+            **Useful Commands:**
+            \`\`\`bash
+            npm run check-models     # Check model health
+            npm run validate-models  # Validate codebase
+            npm run test-models      # Run both checks
+            \`\`\`
+            
+            **Next Check:** This automated check runs monthly on the 1st of each month.
+            
+            ---
+            *Timestamp: ${new Date().toISOString()}*
+            `;
+            
+            if (existingIssues.data.length === 0) {
+              // Create new issue
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: title,
+                body: body,
+                labels: ['model-health', 'bug', 'priority-high'],
+                assignees: [] // Add your GitHub username here if you want to auto-assign
+              });
+            } else {
+              // Update existing issue
+              const issue = existingIssues.data[0];
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                title: title,
+                body: body
+              });
+              
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body: `🔄 **Monthly health check update** - ${currentDate}\n\nModels are still experiencing issues. See updated description above.`
+              });
+            }
           }
