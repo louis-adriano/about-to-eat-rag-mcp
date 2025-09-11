@@ -54,6 +54,7 @@ jobs:
     - name: Create or Update Issue
       uses: actions/github-script@v7
       with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
         script: |
           const exitCode = '${{ steps.health_check.outputs.exit_code }}';
           const healthOutput = `${{ steps.read_output.outputs.health_output }}`;
